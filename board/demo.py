@@ -20,7 +20,7 @@ Run on the board, in ~/l2e-board with the venv active:
 The LED needs write access to /sys/class/leds. Either run as root with the venv's python:
   sudo ~/l2e-venv/bin/python demo.py 1
 or open the three LED files once per boot:
-  sudo chmod a+w /sys/class/leds/{red,green,blue}:user/brightness
+  sudo chmod a+w /sys/class/leds/unoq:user-{red,green,blue}1/brightness
 Without access the demo still runs and says so.
 """
 import argparse
@@ -78,17 +78,28 @@ def prefix(steps, t):
 # --------------------------------------------------------------------------- hardware
 
 class Led:
-    """LED 1 of the UNO Q, driven from Linux through /sys/class/leds/{red,green,blue}:user."""
+    """LED 1 of the UNO Q, driven from Linux through /sys/class/leds.
+
+    Its names depend on the board image: unoq:user-red1 (kernel 7) or red:user (older images).
+    """
+
+    NAMES = ("unoq:user-{c}1", "{c}:user")
 
     def __init__(self, enabled=True, root=LED_ROOT):
-        self.ok, self.note = False, ""
-        self.paths = {c: Path(root) / f"{c}:user" / "brightness" for c in ("red", "green", "blue")}
+        self.ok, self.note, self.paths, self.on = False, "", {}, {}
         if not enabled:
             self.note = "LED off (--no-led)"
             return
-        if not all(p.exists() for p in self.paths.values()):
-            self.note = f"no RGB LED found under {root}; continuing without it"
-            return
+        for c in ("red", "green", "blue"):
+            d = next((Path(root) / n.format(c=c) for n in self.NAMES if (Path(root) / n.format(c=c)).is_dir()), None)
+            if d is None:
+                self.note = f"no RGB LED found under {root}; continuing without it"
+                return
+            self.paths[c] = d / "brightness"
+            try:
+                self.on[c] = (d / "max_brightness").read_text().strip() or "1"
+            except OSError:
+                self.on[c] = "1"
         try:
             self._set(None)
             self.ok = True
@@ -97,7 +108,7 @@ class Led:
 
     def _set(self, color):
         for c, p in self.paths.items():
-            p.write_text("1" if c == color else "0")
+            p.write_text(self.on[c] if c == color else "0")
 
     def show(self, action):
         if self.ok:
