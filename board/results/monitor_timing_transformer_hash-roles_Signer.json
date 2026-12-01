@@ -1,0 +1,41 @@
+{
+  "host": "Signer",
+  "machine": "aarch64",
+  "python": "3.13.5",
+  "onnxruntime": "1.31.1",
+  "model": "transformer_hash-roles",
+  "decisions_timed": 2064,
+  "size_kb": {
+    "float": 447.3,
+    "int8": 161.5
+  },
+  "featurize": {
+    "median_ms": 1.449,
+    "p95_ms": 2.57,
+    "max_ms": 3.239
+  },
+  "model_float": {
+    "median_ms": 1.807,
+    "p95_ms": 2.263,
+    "max_ms": 7.269
+  },
+  "model_int8": {
+    "median_ms": 1.587,
+    "p95_ms": 2.015,
+    "max_ms": 3.067
+  },
+  "total_float": {
+    "median_ms": 3.27,
+    "p95_ms": 4.805,
+    "max_ms": 7.918
+  },
+  "total_int8": {
+    "median_ms": 3.024,
+    "p95_ms": 4.578,
+    "max_ms": 5.593
+  },
+  "max_abs_diff_vs_laptop": 1.1920928955078125e-07,
+  "verdict_flips_vs_laptop": 0,
+  "matches_laptop": true,
+  "peak_rss_mb": 61.3
+}
