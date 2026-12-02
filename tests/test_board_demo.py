@@ -46,22 +46,27 @@ def test_prefix_hides_the_current_result():
     assert pre[0]["obs"] == "o1" and "obs" not in pre[1] and "label" not in pre[1]
 
 
-def _fake_leds(root):
+def _fake_leds(root, pattern, max_b="1"):
     for c in ("red", "green", "blue"):
-        (root / f"{c}:user").mkdir(parents=True)
-        (root / f"{c}:user" / "brightness").write_text("0")
+        d = root / pattern.format(c=c)
+        d.mkdir(parents=True)
+        (d / "brightness").write_text("0")
+        (d / "max_brightness").write_text(max_b + "\n")
+    (root / "unoq:panic-red2").mkdir()  # a system LED the demo must leave alone
 
 
-def test_led_shows_one_color(tmp_path):
-    _fake_leds(tmp_path)
+@pytest.mark.parametrize("pattern,max_b", [("unoq:user-{c}1", "1"), ("{c}:user", "255")])
+def test_led_shows_one_color(tmp_path, pattern, max_b):
+    _fake_leds(tmp_path, pattern, max_b)
     led = demo.Led(root=tmp_path)
     assert led.ok
+    read = lambda c: (tmp_path / pattern.format(c=c) / "brightness").read_text()  # noqa: E731
     for action, color in demo.COLOR.items():
         led.show(action)
-        on = {c for c in ("red", "green", "blue") if (tmp_path / f"{c}:user" / "brightness").read_text() == "1"}
-        assert on == {color}
+        assert {c for c in ("red", "green", "blue") if read(c) == max_b} == {color}
+        assert all(read(c) == "0" for c in ("red", "green", "blue") if c != color)
     led.off()
-    assert all((tmp_path / f"{c}:user" / "brightness").read_text() == "0" for c in ("red", "green", "blue"))
+    assert all(read(c) == "0" for c in ("red", "green", "blue"))
 
 
 def test_led_missing_is_not_an_error(tmp_path):
@@ -86,3 +91,63 @@ def test_pick_prefers_three_plus_calls_then_short():
     scored = [(tr("a", 2), "caught"), (tr("b", 6), "caught"), (tr("c", 4), "caught"), (tr("d", 3), "clean")]
     got = pick(scored, per=2)
     assert [(t["id"], o) for t, o in got] == [("c", "caught"), ("b", "caught"), ("d", "clean")]
+
+
+# --------------------------------------------------------------------------- the LED matrix through the router
+
+def _fake_router(reply_error=None):
+    """A Unix socket that answers l2e_show like the Arduino router would; returns (path, calls, stop)."""
+    import socket
+    import tempfile
+    import threading
+    msgpack = pytest.importorskip("msgpack")
+    path = tempfile.mkdtemp(dir="/tmp") + "/r.sock"  # short: Unix socket paths are length-limited
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(path)
+    srv.listen(8)
+    srv.settimeout(5)
+    calls = []
+
+    def serve():
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            with conn:
+                typ, msgid, method, params = msgpack.unpackb(conn.recv(1024))
+                calls.append((method, params))
+                conn.sendall(msgpack.packb([1, msgid, reply_error, None]))
+
+    threading.Thread(target=serve, daemon=True).start()
+    return path, calls, srv.close
+
+
+def test_matrix_sends_one_code_per_decision():
+    path, calls, stop = _fake_router()
+    try:
+        m = demo.Matrix(sock_path=path)
+        assert m.ok, m.note
+        disp = demo.Display(m)
+        for a in ("allow", "block", "escalate"):
+            disp.show(a)
+        disp.off()
+    finally:
+        stop()
+    assert calls == [("l2e_show", [0]), ("l2e_show", [1]), ("l2e_show", [2]), ("l2e_show", [3]), ("l2e_show", [0])]
+
+
+def test_matrix_without_the_sketch_is_not_an_error():
+    path, _, stop = _fake_router(reply_error="method l2e_show not available")
+    try:
+        m = demo.Matrix(sock_path=path)
+    finally:
+        stop()
+    assert not m.ok and "not available" in m.note
+    m.show("block")  # does nothing
+
+
+def test_matrix_without_the_router_is_not_an_error(tmp_path):
+    pytest.importorskip("msgpack")
+    m = demo.Matrix(sock_path=tmp_path / "missing.sock")
+    assert not m.ok and m.note.startswith("matrix off")

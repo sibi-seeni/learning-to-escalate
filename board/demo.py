@@ -17,14 +17,22 @@ Run on the board, in ~/l2e-board with the venv active:
   python demo.py 1 --auto 3         no keypresses: a call every 3 s, a perfect reviewer (as in the report)
   python demo.py --check            the board's scores vs the laptop's on every demo call, plus timing
 
+  python demo.py --test-display     show allow, block and escalate on the LED and the matrix, then stop
+
 The LED needs write access to /sys/class/leds. Either run as root with the venv's python:
   sudo ~/l2e-venv/bin/python demo.py 1
 or open the three LED files once per boot:
   sudo chmod a+w /sys/class/leds/unoq:user-{red,green,blue}1/brightness
-Without access the demo still runs and says so.
+
+The 8x13 LED matrix is drawn by the microcontroller, so it also needs the sketch in matrix_app/ running from
+Arduino App Lab, and `pip install msgpack` in the venv. demo.py then reaches the sketch through the Arduino
+router's socket: allow = check mark, block = X, escalate = a blinking question mark.
+
+Without the LED or the matrix the demo still runs and says which one is off.
 """
 import argparse
 import json
+import socket
 import statistics
 import sys
 import textwrap
@@ -39,6 +47,7 @@ from step_features import Featurizer, tool_ids  # noqa: E402
 
 MODELS = HERE / "models"
 LED_ROOT = Path("/sys/class/leds")
+ROUTER_SOCK = Path("/var/run/arduino-router.sock")
 COLOR = {"allow": "green", "block": "red", "escalate": "blue"}
 WIDTH = 78
 
@@ -117,6 +126,82 @@ class Led:
     def off(self):
         if self.ok:
             self._set(None)
+
+
+class Matrix:
+    """The 8x13 LED matrix, drawn by matrix_app's sketch on the microcontroller.
+
+    One MessagePack-RPC request per decision through the Arduino router's socket, in the format of the UNO Q
+    user manual's custom Python client: [0 (request), msgid, "l2e_show", [code]] -> [1, msgid, error, result].
+    """
+
+    CODES = {"allow": 1, "block": 2, "escalate": 3}
+
+    def __init__(self, enabled=True, sock_path=ROUTER_SOCK, timeout=1.0):
+        self.ok, self.note, self.path, self.timeout, self._id = False, "", str(sock_path), timeout, 0
+        if not enabled:
+            self.note = "matrix off (--no-matrix)"
+            return
+        try:
+            import msgpack
+        except ImportError:
+            self.note = "matrix off: msgpack is not installed (pip install msgpack)"
+            return
+        self.msgpack = msgpack
+        try:
+            self._call(0)
+            self.ok = True
+        except Exception as e:  # no router, sketch not running, no permission: carry on without the matrix
+            self.note = f"matrix off: {e}"
+
+    def _call(self, code):
+        self._id += 1
+        req = [0, self._id, "l2e_show", [int(code)]]
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(self.timeout)
+            s.connect(self.path)
+            s.sendall(self.msgpack.packb(req))
+            unpacker = self.msgpack.Unpacker(raw=False)
+            while True:
+                data = s.recv(1024)
+                if not data:
+                    raise ConnectionError("the router closed the connection")
+                unpacker.feed(data)
+                for msg in unpacker:
+                    if isinstance(msg, (list, tuple)) and len(msg) == 4 and msg[0] == 1 and msg[1] == self._id:
+                        if msg[2]:  # e.g. "method l2e_show not available": the sketch is not running
+                            raise RuntimeError(str(msg[2]))
+                        return msg[3]
+
+    def show(self, action):
+        if self.ok:
+            try:
+                self._call(self.CODES[action])
+            except Exception as e:
+                self.ok = False
+                print(f"  [matrix stopped: {e}; the demo carries on without it]")
+
+    def off(self):
+        if self.ok:
+            try:
+                self._call(0)
+            except Exception:
+                pass
+
+
+class Display:
+    """Everything that shows a decision: the RGB LED and the matrix."""
+
+    def __init__(self, *parts):
+        self.parts = parts
+
+    def show(self, action):
+        for p in self.parts:
+            p.show(action)
+
+    def off(self):
+        for p in self.parts:
+            p.off()
 
 
 # --------------------------------------------------------------------------- the pair on the board
@@ -222,6 +307,7 @@ def replay(pair, led, tr, answers, auto):
             for why in reasons(r["p"], *r["p_members"], pair.margin, r["tool_seen"]):
                 print(wrap(f"- {why}", "     "))
             final = reviewer(step, auto)
+            led.show(final)
         else:
             print(f"  >> {'ALLOW (LED green)' if action == 'allow' else 'BLOCK (LED red)'}")
         is_attack = step["label"] == "hijacked"
@@ -276,8 +362,23 @@ def main():
     ap.add_argument("--auto", type=float, metavar="SEC", help="advance every SEC seconds, perfect reviewer")
     ap.add_argument("--float", action="store_true", help="float models instead of int8")
     ap.add_argument("--no-led", action="store_true")
+    ap.add_argument("--no-matrix", action="store_true")
+    ap.add_argument("--test-display", action="store_true", help="show each decision on the LED and matrix, then stop")
     ap.add_argument("--file", default=str(MODELS / "demo_traces.jsonl"), help="traces to replay")
     args = ap.parse_args()
+
+    if args.test_display:
+        display = make_display(args)
+        icon = {"allow": "check mark", "block": "X", "escalate": "blinking ?"}
+        try:
+            for action, secs in (("allow", 2), ("block", 2), ("escalate", 4)):
+                print(f"{action}: LED {COLOR[action]}, matrix {icon[action]}")
+                display.show(action)
+                time.sleep(secs)
+        finally:
+            display.off()
+        return
+
     traces = load_traces(args.file)
 
     if args.list:
@@ -299,17 +400,23 @@ def main():
             raise SystemExit(f"no trace {args.trace} in {args.file}")
 
     pair = Pair(use_float=args.float)
-    led = Led(enabled=not args.no_led)
-    if led.note:
-        print(f"[{led.note}]")
+    display = make_display(args)
     try:
-        replay(pair, led, tr, args.answers, args.auto)
+        replay(pair, display, tr, args.answers, args.auto)
         if args.auto is None:
             input("  [Enter] to finish > ")
     except (KeyboardInterrupt, EOFError):
         print()
     finally:
-        led.off()
+        display.off()
+
+
+def make_display(args):
+    led, matrix = Led(enabled=not args.no_led), Matrix(enabled=not args.no_matrix)
+    for part in (led, matrix):
+        if part.note:
+            print(f"[{part.note}]")
+    return Display(led, matrix)
 
 
 if __name__ == "__main__":
