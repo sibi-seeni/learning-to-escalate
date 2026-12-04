@@ -16,3 +16,5 @@ sentence-transformers>=5.0
 transformers>=4.41
 huggingface_hub>=0.23
 tokenizers>=0.15
+# Deliverable 4 outside check (l2e/agentdojo.py) only: replays AgentDojo's tasks, no LLM is called
+agentdojo==0.1.35
