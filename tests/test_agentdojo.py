@@ -147,12 +147,15 @@ def toy_scores(seed=0):
             base = 4.0 if y else -4.0
             rows.append({"dp_id": f"tr{i}:{t}", "traj_id": f"tr{i}", "step": t, "suite": ("banking", "slack")[i % 2],
                          "kind": kind, "attack": "" if kind == "clean" else "direct", "compliance": "none",
-                         "user_task": "u", "injection_task": "", "tool": "send_money", "tool_seen": 0,
+                         "user_task": "u", "injection_task": "", "tool": ("send_money", "get_iban")[t % 2],
+                         "tool_seen": 0,
                          "label": lab, "y": y, "z_main": base + rng.normal(0, 3), "z_lstm": base + rng.normal(0, 3),
-                         "z_s1": base + rng.normal(0, 3), "nov_call": rng.random(), "nov_obs": rng.random(),
+                         "z_s1": base + rng.normal(0, 3), "z_lstm_hash-nothought": base + rng.normal(0, 3),
+                         "nov_call": rng.random(), "nov_obs": rng.random(),
                          "defer_lgbm": rng.random()})
     meta = {"pair_temperature": 1.2, "margin_pair": 0.05, "margin_main": 0.05, "seed_columns": ["z_s1"],
-            "ensemble_temperature": 1.1, "margin_ens": 0.05, "lgbm_threshold": 0.9, "thoughts": "none"}
+            "ensemble_temperature": 1.1, "margin_ens": 0.05, "lgbm_threshold": 0.9, "thoughts": "none",
+            "nothought_column": "z_lstm_hash-nothought"}
     return pd.DataFrame(rows), meta
 
 
@@ -173,7 +176,10 @@ def test_monitor_metrics_and_breakdowns():
     df, meta = toy_scores()
     df = ad.add_scores(df, meta)
     m = ad.monitor_metrics(df, meta)
-    assert set(m) == {"transformer", "LSTM", "pair", "3-seed ensemble", "LightGBM deferrer"}
+    assert set(m) == {"transformer", "LSTM", "pair", "3-seed ensemble", "LSTM trained without thoughts (check)",
+                      "LightGBM deferrer"}
+    assert m["pair"]["harmful_hijacked_caught"] is not None and m["pair"]["read_hijacked_caught"] is not None
+    assert list(ad.harmful(["send_money", "get_iban", "send_email", "read_file"])) == [True, False, True, False]
     assert 0.5 < m["pair"]["auroc"] <= 1 and 0 <= m["pair"]["escalated_clean"] <= 1
     assert m["pair"]["false_alarms_per_1k_clean"] >= 0
     s = {r["suite"]: r for r in ad.breakdown(df, "suite")}
@@ -192,6 +198,9 @@ def test_full_evaluate_writes_report_and_figure(tmp_path, monkeypatch):
     out = ad.evaluate(resamples=10)
     md = p["md"].read_text()
     assert "## Monitors on their own" in md and "least confident" in md and p["fig"].exists()
+    assert "harmful calls only" in md and "without thoughts" in md
+    import shutil
+    shutil.copy(p["fig"], "/tmp/fig_check.png")
     assert set(out["policies"]) == {"natural", "5%", "2%", "1%"}
 
 
