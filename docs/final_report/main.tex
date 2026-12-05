@@ -103,7 +103,7 @@ resample.
 \item An outside check that replays AgentDojo's ground-truth tool calls, including rule-built hijacks, through the
 same models. Every monitor fails there, which tells a deployer what the AgentDrift numbers do and do not show.
 \item An interface on two surfaces: a laptop console that explains each escalation in plain words and logs the
-reviewer's decisions, and the board, whose LED shows allow, block or escalate.
+reviewer's decisions, and the board, whose RGB LED and LED matrix show allow, block or escalate.
 \end{enumerate}
 
 \lab{Organization} Section~II reviews related work. Section~III describes the system and its lifecycle,
@@ -356,7 +356,7 @@ Script & What it does & Time \\
 \texttt{finalize\_}\newline\texttt{monitor.sh} & main monitor over 10 seeds, export, labels & -- \\
 \texttt{run\_week3.sh} & novelty, deferrers, all policies evaluated & 1--1.5 h \\
 \texttt{run\_ensemble.sh}\newline\texttt{run\_mpnet.sh} & seed ensemble\newline mpnet monitor & 10 min\newline 1 h \\
-\texttt{export\_pair},\newline\texttt{demo.py} & pair for the board; timing and LED demo & -- \\
+\texttt{export\_pair},\newline\texttt{demo.py} & pair for the board; timing and LED + matrix demo & -- \\
 \texttt{run\_agentdojo}\newline\texttt{.sh} & AgentDojo replays, scoring, evaluation & 6 min \\
 \texttt{ui/app.py} & the Gradio console & live \\
 \bottomrule
@@ -369,8 +369,10 @@ a virtual environment; no PyTorch is needed. The laptop exports both monitors to
 ONNX Runtime's dynamic quantization~\cite{onnxquant}, and copies them to the board with the featurizer (one Python
 file that needs only numpy) and a JSON bundle holding the temperatures, the review cut and the tool vocabulary. A
 check script confirms the environment and compares the board's scores with the laptop's on sample traces before any
-demo. The decision is shown on the board's RGB LED through Linux's LED interface. The pair's model files and bundle
-come to about 1~MB.
+demo. The decision is shown on the board's RGB LED through Linux's LED interface, and on its 8$\times$13 LED matrix.
+The matrix belongs to the board's microcontroller, so a small sketch draws it, and the Python script sends that
+sketch one message per decision through the board's Arduino router. The pair's model files and bundle come to
+about 1~MB.
 
 \subsection{HCI Considerations}
 
@@ -399,11 +401,19 @@ as right; the table above it keeps every decision so far in the trace.}
 \label{fig:ui2}
 \end{figure}
 
-\lab{Board} On the UNO Q, a script replays a trace through the same pair. The board's RGB LED shows the decision:
-green allows the call, red blocks it and stops the agent, and blue escalates it to the reviewer, who answers from
-the laptop keyboard. I also wrote a sketch for the board's 8$\times$13 LED matrix, which needs the board's
-microcontroller, but did not finish it in time; the demo uses the RGB LED. The board demo ran live at a University
-of Florida IoT conference poster session in December 2026.
+\lab{Board} On the UNO Q, a script replays a trace through the same pair and shows each decision twice. The RGB LED
+turns green to allow the call, red to block it and stop the agent, and blue to escalate it to the reviewer. The
+8$\times$13 LED matrix shows a check mark, an X or a blinking question mark, which can be read from across a room
+(Fig.~\ref{fig:board}). The reviewer answers from the laptop keyboard, and the matrix then switches to their
+decision. The board demo ran live, with the RGB LED, at a University of Florida IoT conference poster session in
+December 2026; the matrix was added after it.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{board_matrix_block.jpg}
+\caption{The UNO Q showing a block decision: an X on the LED matrix and the RGB LED in red.}
+\label{fig:board}
+\end{figure}
 
 \lab{Design choices} The reasons are rules on the two scores and on novelty, phrased as facts about the scores
 (``the monitors disagree''), not as claims about an attack. The review budget is fixed and shown, so the reviewer
@@ -588,7 +598,7 @@ laptop's by at most $2\times10^{-7}$ and no verdict changes. int8 is mainly abou
 
 \subsection{Demonstration}
 A 3--5 minute recorded demo shows the console stepping through a caught, a deferred and a missed attack, the
-reviewer approving and rejecting calls, and the board's LED making the same decisions: \demolink.
+reviewer approving and rejecting calls, and the board's LED and matrix making the same decisions: \demolink.
 
 \section{Discussion}
 
@@ -604,7 +614,7 @@ are rule-built, and replays carry no agent reasoning, so they are a different te
 thought-free monitor fails there too. The reviewer is assumed perfect, so every gain is an upper bound. I chose the
 pair from fifteen policies on the same test sets; the intervals cover sampling noise but not that choice, so I froze
 the policy list before the AgentDojo check. The mpnet monitor was trained once and not tuned. Finally, one board
-running both the agent's checks and its display is not a secure boundary: a compromised process could fake the LED.
+running both the agent's checks and its display is not a secure boundary: a compromised process could fake the LED and the matrix.
 
 \lab{Challenges and how I resolved them} \emph{Leakage}: the 86\% identity shortcut was removed by anonymization
 and confirmed with a lookup test. \emph{Unreachable attacks}: state-changing-only decision points missed 13\% of

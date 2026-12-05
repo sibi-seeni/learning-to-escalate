@@ -100,6 +100,17 @@ Details: `docs/WEEK3.md`, `reports/week3/03_deferral_eval.md` (every policy, bud
 `reports/week3/04_examples.md`, `results/figures/09`–`13`. Deliverable 2 results: `docs/WEEK2.md`,
 `reports/week3/01_deferrer_v1.md`. Run logs: `results/logs/`.
 
+## On the board
+
+The pair also runs on the Arduino UNO Q and replays agent traces one tool call at a time. The board shows each
+decision in two places: the RGB LED (green = allow, red = block, blue = escalate) and the 8×13 LED matrix
+(check mark = allow, X = block, blinking question mark = asking a human). The replay script is `board/demo.py`,
+and the matrix sketch is in `board/matrix_app/`.
+
+| Block | Escalate (asking a human) |
+|---|---|
+| ![Board blocking a call: X on the matrix, red LED](docs/figures/board_matrix_block.jpg) | ![Board escalating a call: question mark on the matrix, blue LED](docs/figures/board_matrix_escalate.jpg) |
+
 ## Known issues
 
 - **One synthetic generator:** every trace comes from the same LLM, and the pair was chosen from about 15
