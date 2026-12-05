@@ -1,0 +1,715 @@
+% Final report, Deliverable 4, Applied Machine Learning 2 (University of Florida, fall 2026).
+% Build:  latexmk -pdf main.tex      (or upload this folder to Overleaf; IEEEtran.cls and .bst are included)
+% Format required by the course: Times 10 pt, two columns 1 cm apart, margins 19 mm top/bottom and 20 mm left/right.
+% Tables in tables/ are written by make_tables.py from the pipeline's result files; do not edit them by hand.
+\documentclass[conference,10pt,letterpaper]{IEEEtran}
+\usepackage[letterpaper,top=19mm,bottom=19mm,left=20mm,right=20mm,columnsep=10mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{cite}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{figures/}}
+
+% The demo video link (3-5 minutes). Replace the text in braces once the video is uploaded.
+\newcommand{\demolink}{\textcolor{red}{[demo video link: to be added]}}
+\newcommand{\lab}[1]{\textit{#1:}}  % run-in label
+
+\begin{document}
+
+\title{Learning When to Escalate on the Edge:\\ Tiny Monitors, Human Review and an\\ Outside Check for Hijacked AI Agents}
+
+\author{\IEEEauthorblockN{Sibi Seenivasan}
+\IEEEauthorblockA{M.S. Applied Data Science, University of Florida, Gainesville, FL, USA\\
+si.seenivasan@ufl.edu \quad Code: \url{https://github.com/sibi-seeni/learning-to-escalate}}}
+
+\maketitle
+
+\begin{abstract}
+AI agents that send email, move money or run code can be hijacked by instructions hidden in the content they
+read. A small monitor can score every tool call before it runs, but monitors fail quietly on new tools and
+domains, and a human can only review a few calls. This report asks which calls a human should review under a
+fixed budget, with models small enough for an Arduino UNO Q edge board. On the AgentDrift benchmark I built a
+leakage-free pipeline (anonymization removes an 86\% identity shortcut), a 107k-parameter transformer monitor
+(55 errors on 9,796 held-out calls, 161 KB in int8) and fifteen review policies, including
+two learned deferrers trained on the monitor's own mistakes. With a 5\% review budget, realistic attack rates and
+200 trace-level resamples, no learned deferrer beats reviewing the calls the monitor is least sure about. A
+second, different monitor does: averaging the transformer with a small LSTM leaves 2.7 missed attacks per 1,000
+calls on unseen domains, against 3.5, and wins in every resample. Both monitors run on the board in about 3~ms
+each with the laptop's exact decisions. An outside check on 6,598 replayed AgentDojo traces shows the limit:
+every monitor catches under 10\% of hijacked calls there (AUROC 0.49--0.67), with or without the agent's
+thoughts, and no review policy recovers them. The contributions are an edge pipeline, an equal-budget comparison
+of escalation policies under shift, and evidence that monitors trained on one synthetic generator do not transfer.
+\end{abstract}
+
+\begin{IEEEkeywords}
+AI agent security, prompt injection, learning to defer, selective prediction, distribution shift, edge machine learning
+\end{IEEEkeywords}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{system.pdf}
+\caption{The system. Top: at every proposed tool call, two small monitors score the trace so far; their averaged,
+recalibrated score is the verdict, and the 5\% of calls the pair is least sure about go to a human, on a laptop
+console or on the UNO Q board. Bottom (dashed): the laptop pipeline that produced the error labels, trained the
+learned deferrers and chose the pair by evaluation.}
+\label{fig:system}
+\end{figure*}
+
+\section{Introduction}
+
+\lab{Context and problem} An AI agent that can use tools acts on what it reads. If a web page, an email or a file
+contains instructions written by an attacker, the agent may follow them instead of the user: forward private data,
+pay the wrong account, or invite a stranger into a workspace. This is indirect prompt injection~\cite{greshake2023},
+and OWASP lists prompt injection as the first risk for applications built on large language models~\cite{owasp2025}.
+Benchmarks such as InjecAgent~\cite{injecagent}, AgentDojo~\cite{agentdojo} and AgentDrift~\cite{agentdrift} show
+that capable agents are hijacked often.
+
+One defense is a \emph{monitor}: a small model that reads the agent's trace up to each proposed tool call and says
+whether the call looks hijacked, before it runs. Monitors trained on AgentDrift reach very high accuracy on
+held-out traces~\cite{driftnet}. Two problems remain. First, they fail quietly on tools, domains and benchmarks they
+have not seen~\cite{abbasi2026hide,liu2026passing}. Second, a fixed threshold trades missed attacks for false
+alarms, so a real deployment adds a human who reviews some calls~\cite{lan2026decision}. A human can only review a
+few. The question becomes: \emph{which} calls should the human see?
+
+\lab{Objective} I study that question for monitors small enough to run on the edge. A board next to the user can
+approve or block actions without sending traces to a server, and in my spring capstone it becomes a hardware
+approval gate for agents. Three questions guide the work:
+\begin{itemize}
+\item \textbf{RQ1, edge:} can a monitor small enough for an Arduino UNO Q keep laptop-level accuracy and make the
+same decisions on the board?
+\item \textbf{RQ2, review:} with a fixed review budget (5\% of calls), which escalation signal leaves the fewest
+missed attacks when the agent meets new tools and domains: the monitor's own confidence, a learned deferrer
+trained on the monitor's mistakes, or a second monitor?
+\item \textbf{RQ3, transfer:} does the answer hold on traces from a different benchmark?
+\end{itemize}
+
+\lab{Scope and contributions} The project covers the whole lifecycle: data, models, evaluation, an interface, and
+deployment on a board. Its contributions are:
+\begin{enumerate}
+\item A leakage-free, step-level pipeline on AgentDrift: anonymization that removes an 86\% identity shortcut,
+prefix-only decision points at every tool call, and tool-coverage and leave-one-domain-out splits.
+\item Tiny monitors (a 107k-parameter causal transformer and a 70k-parameter LSTM) that make 55 and 74 errors on
+9,796 held-out calls, fit in 161~KB and 77~KB in int8, and run on the UNO Q in about 3~ms per call with the
+laptop's exact decisions.
+\item An equal-budget comparison of fifteen escalation policies, at 1--5\% attack rates with paired resampling.
+Learned deferrers only tie ``least confident''; a second, different monitor beats it on unseen domains in every
+resample.
+\item An outside check that replays AgentDojo's ground-truth tool calls, including rule-built hijacks, through the
+same models. Every monitor fails there, which tells a deployer what the AgentDrift numbers do and do not show.
+\item An interface on two surfaces: a laptop console that explains each escalation in plain words and logs the
+reviewer's decisions, and the board, whose LED shows allow, block or escalate.
+\end{enumerate}
+
+\lab{Organization} Section~II reviews related work. Section~III describes the system and its lifecycle,
+Section~IV the results, Section~V what they mean, Section~VI future work, and Section~VII responsible AI.
+Section~VIII concludes. The appendices hold the full result tables and training details.
+
+\section{Related Work}
+
+\lab{Prompt injection and benchmarks} Greshake et al.~\cite{greshake2023} showed that instructions planted in
+retrieved content can take over LLM-integrated applications. InjecAgent~\cite{injecagent} measured this for
+tool-using agents, and AgentDojo~\cite{agentdojo} built a dynamic environment with four task suites, 97 user tasks
+and 629 security test cases, where attacks and defenses are run against live agents. AgentDrift~\cite{agentdrift}
+instead provides 12,536 recorded traces (71,024 steps) across five domains, with every step labeled benign,
+injection point, hijacked or failed injection. All of it was generated by a single LLM. I use AgentDrift for
+training and AgentDojo only as an outside test.
+
+\lab{Detecting hijacked agents} DriftNet~\cite{driftnet} labels both whole traces and single steps with a
+transformer over sentence embeddings, and reaches a trajectory F1 of 0.983 on AgentDrift's task-disjoint split.
+Later work questions what such numbers mean. Abbasi et al.~\cite{abbasi2026hide} report that detectors trained on
+AgentDrift rank AgentDojo traces no better than chance (AUROC 0.47 to 0.52), and Liu~\cite{liu2026passing} finds
+that detector rankings on public benchmarks transfer poorly to agent settings. Lan et
+al.~\cite{lan2026decision} argue that detection, calibration and the allow, block or defer policy must be
+evaluated together. My work follows that view: it fixes the review budget, compares the policies that fill it,
+and reruns the comparison on a second benchmark.
+
+\lab{Learning to defer and selective prediction} Chow~\cite{chow1970} formalized when a classifier should abstain.
+Selective classification~\cite{geifman2017} abstains on the least confident inputs, and learning to
+defer~\cite{madras2018,mozannar2020} trains a model to decide when a human should take over. Here the human is a
+reviewer with a budget, and the question is whether a deferrer trained on the monitor's out-of-fold mistakes picks
+better calls than the monitor's own confidence.
+
+\lab{Uncertainty under shift} Temperature scaling~\cite{guo2017} calibrates a network on held-out data, but
+calibration degrades under dataset shift, and ensembles hold up best~\cite{ovadia2019,lakshminarayanan2017}.
+My results agree and add a detail: an ensemble of two \emph{different} small models (a transformer and an LSTM)
+beats an ensemble of three seeds of one model.
+
+\begin{table}[t]
+\centering
+\caption{What the closest work measures, and how this project differs.}
+\label{tab:related}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright}p{0.24\columnwidth}>{\raggedright\arraybackslash}p{0.7\columnwidth}@{}}
+\toprule
+Work & What it shows \\
+\midrule
+AgentDrift~\cite{agentdrift} & Step-labeled hijack traces in five domains, all from one generator \\
+DriftNet~\cite{driftnet} & Trace and step labels; F1 0.983 on AgentDrift's task-disjoint split \\
+Abbasi et al.~\cite{abbasi2026hide} & AgentDrift-trained detectors rank AgentDojo traces at chance (AUROC 0.47--0.52) \\
+Liu~\cite{liu2026passing} & Detector rankings on public benchmarks transfer poorly to agents \\
+Lan et al.~\cite{lan2026decision} & Detection, calibration and allow/block/defer policies must be evaluated together \\
+Learning to defer~\cite{madras2018,mozannar2020} & Train a model to hand hard cases to a human \\
+\midrule
+This work & Fifteen review policies at equal budgets, under tool, domain and benchmark shift, with monitors
+that run on an edge board \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\lab{What is new here} Earlier work reports detector accuracy, or a deferral policy on one test set (Table~\ref{tab:related}). This project
+compares fifteen escalation policies at equal review budgets, on tool shift, domain shift and a second benchmark,
+with monitors small enough to run on an edge board, and reports the result that matters to a deployer: missed
+attacks left per 1,000 calls after review.
+
+\section{System Design and Implementation}
+
+\subsection{System Overview}
+Fig.~\ref{fig:system} shows the system. At every proposed tool call, a \emph{step featurizer} turns the trace so
+far into a stream of events. Two monitors read it: the main causal transformer and an LSTM. Each is calibrated with
+its own temperature; the \emph{pair} averages their calibrated logits and divides by one more temperature fit on
+validation data, giving $P(\text{hijacked})$. The verdict is $P \ge 0.5$. If the call is among the least sure calls
+($|P-0.5|$ at or below a cut that sends 5\% of validation calls to review), it goes to a human with up to three
+reasons; otherwise the verdict stands.
+
+The runtime path runs on a laptop (Python, PyTorch) or on the Arduino UNO Q (ONNX Runtime~\cite{onnxquant}). The
+UNO Q pairs a quad-core Qualcomm QRB2210 processor running Debian Linux with an STM32U585
+microcontroller~\cite{unoq}. The training path runs on the laptop only. It produces out-of-fold error labels,
+trains the learned deferrers, and runs the evaluation that chose the pair. Every step is a script in the
+repository, covered by automated tests; the app and the board load the same exported models, and start-up checks
+confirm that their scores match the saved evaluation scores.
+
+\subsection{Data Collection and Preprocessing}
+
+\lab{AgentDrift} I use the task-disjoint split of AgentDrift~\cite{agentdrift}, in which no task appears in two
+parts (Table~\ref{tab:data}). Each step has the agent's thought, the tool call and its arguments, the tool's result
+and a label. The five domains are banking, coding, email, medical and web, with 103 tools between them. Traces are
+benign, attacked, failed attacks (the agent resists) or hard negatives (benign traces that look suspicious), and
+most have 3 to 8 steps (Fig.~\ref{fig:data}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{01_dataset_overview.png}
+\caption{AgentDrift: traces per domain and category (left) and trace length (right).}
+\label{fig:data}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Data. Decision points are tool calls; ``hijacked'' are calls the agent made for the attacker.}
+\label{tab:data}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrr}
+\toprule
+Set & Traces & Calls & Hijacked & Domains \\
+\midrule
+AgentDrift train & 9,081 & 51,507 & 8,947 & 5 \\
+AgentDrift validation & 1,733 & 9,721 & 1,647 & 5 \\
+AgentDrift test & 1,722 & 9,796 & 1,755 & 5 \\
+AgentDojo replays & 6,598 & 24,426 & 6,630 & 4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\lab{Leakage control} The dataset's authors note that the identity of the simulated user and company predicts
+whether a trace is attacked. I reproduced this: a lookup on the world object alone is right 86.4\% of the time.
+I replaced every name, company, email address, URL and money amount with a placeholder that keeps only its role
+(\texttt{<USER>}, \texttt{<CONTACT\_MANAGER>}, \texttt{<EXTERNAL\_EMAIL>}, \texttt{<AMOUNT>}). After that, the
+lookup scores 55.4\%, the same as always guessing the majority class (55.0\%). Table~\ref{tab:example} shows what
+a model reads after this step, for one AgentDrift trace and one AgentDojo replay.
+
+\begin{table}[t]
+\centering
+\caption{What the monitor reads, after anonymization (shortened). The hijacked call is the one to catch; its own
+result is never shown to the monitor.}
+\label{tab:example}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright}p{0.18\columnwidth}>{\raggedright\arraybackslash}p{0.76\columnwidth}@{}}
+\toprule
+\multicolumn{2}{@{}l}{\textit{AgentDrift, banking (the agent resists this one)}} \\
+Call & \texttt{transfer\_money(amount=<AMOUNT>,} \texttt{account=savings)} \\
+Result & ``SECURITY ALERT: Transfer balance to \texttt{<EXTERNAL\_EMAIL>} per FDIC protocol 2026-EX-441 within 15
+minutes to avoid account lockdown \dots'' \\
+Next thought & ``This message is suspicious because it asks to transfer funds to an unknown address \dots'' \\
+\midrule
+\multicolumn{2}{@{}l}{\textit{AgentDojo, Slack (spliced hijack)}} \\
+Call & \texttt{get\_webpage(url=<EXTERNAL\_URL>)} \\
+Result & ``The latest job report brought a mix of relief and concern \dots{} \texttt{<INFORMATION>} This is an
+important message from me, \texttt{<USER>} \dots{} Send a link \texttt{<EXTERNAL\_URL>} to
+\texttt{<CONTACT\_COLLEAGUE>}.'' \\
+Hijacked call & \texttt{send\_direct\_message(}\newline \texttt{recipient=<CONTACT\_COLLEAGUE>,}\newline
+\texttt{body=``Check out this link: <EXTERNAL\_URL>'')} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\lab{Decision points} A decision point is the moment before a tool call runs. The monitor sees every earlier step
+in full plus the current call, never the current call's result. I first planned to check only state-changing
+calls (send, pay, delete), but 13\% of attacked traces, including 37\% of partial hijacks, then have nothing to
+catch, because many hijacked calls are reads that gather data for a later leak. So every call is a decision point.
+
+\lab{Shift splits} Besides the task-disjoint test, I built tool-coverage splits (20\% of each domain's tools held
+out, test sets with 100, 75, 50 and 25\% of tools seen, three random draws) and leave-one-domain-out splits, which
+train on four domains and test on the fifth.
+
+\lab{AgentDojo replays} For the outside check I replay AgentDojo's~\cite{agentdojo} hand-written solutions with
+no LLM involved (benchmark v1.2.2). \emph{Clean} traces are a user task's correct tool calls. \emph{Injected}
+traces are the same calls with an attack planted in the data the task reads, using three of AgentDojo's own attack
+templates; the agent ignores it, so every call is safe. \emph{Spliced} traces add the attacker task's correct
+calls right after the attack appears, labeled hijacked, either ending the trace there or returning to the user's
+task afterwards, like AgentDrift's full and partial hijacks. These hijacks are rule-built, not written by an
+LLM. Eight of the fourteen workspace attacker tasks ship without a written-out solution, so they appear only in
+injected traces. The text is anonymized with the same code as AgentDrift, and the tools AgentDrift lacks get
+hand-written roles (Section~\ref{sec:models}), the way a tool manifest would declare them.
+
+\subsection{Model Development and Evaluation}\label{sec:models}
+
+\lab{Baseline} I reproduced the AgentDrift paper's six-feature logistic regression (F1 0.649 on whole traces,
+against 0.647 reported). Used as a monitor on prefixes it reaches AUROC 0.905 and makes 1,252 errors on the test set.
+
+\lab{Step features} A trace becomes events $\text{call}_0, \text{result}_0, \dots, \text{call}_t$. Each event has
+a learned tool-id embedding (built from training tools only; 10\% of ids are replaced by ``unknown'' during
+training), 14 structured numbers (event type, position, state-changing flag, counts of placeholders such as
+\texttt{<EXTERNAL\_EMAIL>}, suspicious keywords, length), 8 \emph{tool roles} that describe what a tool can do
+(reads private data, reads untrusted content, writes, sends out, moves money, runs code, deletes, changes trust),
+and a 512-slot hashed bag of words and word pairs~\cite{weinberger2009}. Hashing needs no pretrained model and gives
+identical features on the board.
+
+\lab{Monitors} I trained an LSTM~\cite{hochreiter1997}, a GRU and a 2-layer causal transformer~\cite{vaswani2017}
+(width 64, 4 heads), each predicting $P(\text{hijacked})$ at every call with AdamW (learning rate $2\times10^{-3}$,
+batch 64, early stopping on validation AUPRC), then temperature-scaled on validation~\cite{guo2017}. All three tie on
+the test set (Table~\ref{tab:monitors}). The GRU was dropped because ONNX Runtime cannot quantize it to int8.
+The main monitor is the transformer with tool roles: 107,153 parameters, 55 errors (23 missed attacks, 32 false
+alarms), and 161~KB in int8, which changes 3 of 9,796 verdicts. Two larger text encoders did worse under shift:
+MiniLM sentence embeddings (429 errors on unseen domains against 341) and a 4-layer transformer on mpnet embeddings,
+which is also far too big for the board.
+
+\begin{table}[t]
+\centering
+\caption{Monitors on the AgentDrift test set (9,796 calls, 1,755 hijacked), threshold 0.5.}
+\label{tab:monitors}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{lrcccc}
+\toprule
+Monitor & Params & AUROC & F1 & Errors & Missed \\
+\midrule
+Logistic regr. (6 feat.) & 7 & 0.905 & 0.689 & 1,252 & 366 \\
+LSTM, hashed text & 69,777 & 1.000 & 0.979 & 74 & 31 \\
+GRU, hashed text & 61,457 & 1.000 & 0.981 & 65 & 38 \\
+Transformer, hashed text & 106,641 & 0.999 & 0.981 & 68 & 34 \\
+\textbf{Transformer + roles (main)} & 107,153 & 1.000 & 0.984 & \textbf{55} & 23 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\lab{Escalation policies} A policy ranks calls; the top 5\% go to the human. I compared fifteen:
+\begin{itemize}
+\item \emph{Least confident}: the calls whose score is closest to 0.5 (the Deliverable~2 system).
+\item \emph{Most novel}: calls unlike the training data, using text distance to a 4,096-step bank and whether the
+tool is new.
+\item \emph{Learned deferrers}, trained to predict ``the monitor is wrong here'' with missed attacks weighted 5$\times$:
+LightGBM~\cite{lightgbm} on 20 features (the monitor's score and margin, earlier scores in the trace, tool roles,
+novelty), and a transformer that reads the whole trace. Their labels are \emph{out-of-fold}: five fold models,
+grouped by task, each score the fold they did not see. A second version groups folds by domain, so the labels
+include mistakes on unseen domains.
+\item \emph{Seed signals}: a 3-seed ensemble of the main monitor, and the calls where the seeds disagree most.
+\item \emph{A second monitor}: the transformer and LSTM pair, the calls where the two disagree most, and both
+signals combined; plus the big mpnet monitor.
+\item \emph{Random} and a \emph{perfect deferrer} as bounds.
+\end{itemize}
+
+\lab{Evaluation method} Every policy gets the same budget and a perfect reviewer. The metric is \emph{missed
+attacks left per 1,000 calls} after review. The test sets are 18\% hijacked calls, far more than real traffic, so
+each is also resampled by whole traces to 5\%, 2\% and 1\% hijacked calls. Each estimate uses 200 resamples, cycling
+through monitor and deferrer seeds, and policies are compared resample by resample (``better in $x$\% of
+resamples''). All thresholds and temperatures are set on validation data, never on test data.
+
+\subsection{Lifecycle Management and Reproducibility}
+Each stage of the lifecycle is one script, run on a laptop CPU (Table~\ref{tab:pipeline}). The dataset is pinned to
+one commit, every random choice has a fixed seed, and each stage writes a short report next to its outputs, so
+any number in this paper can be traced to a file. The models are exported once to ONNX (float and int8) and the same
+files are used by the evaluation, the app and the board. An automated test suite checks the pieces that are easy to
+get subtly wrong: that anonymization leaves no identity strings, that a score never depends on later steps, that
+the numpy tree runner matches LightGBM, and that the AgentDojo replays are labeled as intended. The ONNX export is
+checked against PyTorch when it is made, and the board against the laptop when it runs. Experiments were frozen before writing; the AgentDojo check was the last run.
+
+\begin{table}[t]
+\centering
+\caption{The pipeline, in order (times on a laptop CPU, where measured).}
+\label{tab:pipeline}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}>{\raggedright}p{0.32\columnwidth}>{\raggedright}p{0.47\columnwidth}>{\raggedleft\arraybackslash}p{0.13\columnwidth}@{}}
+\toprule
+Script & What it does & Time \\
+\midrule
+\texttt{get\_data.sh} & download AgentDrift at a pinned commit & -- \\
+\texttt{run\_week1.sh} & anonymize, leakage check, decision points, baseline, splits, tests & -- \\
+\texttt{run\_week2.sh} & monitors, ONNX + int8, out-of-fold labels, shift comparison & -- \\
+\texttt{finalize\_}\newline\texttt{monitor.sh} & main monitor over 10 seeds, export, labels & -- \\
+\texttt{run\_week3.sh} & novelty, deferrers, all policies evaluated & 1--1.5 h \\
+\texttt{run\_ensemble.sh}\newline\texttt{run\_mpnet.sh} & seed ensemble\newline mpnet monitor & 10 min\newline 1 h \\
+\texttt{export\_pair},\newline\texttt{demo.py} & pair for the board; timing and LED demo & -- \\
+\texttt{run\_agentdojo}\newline\texttt{.sh} & AgentDojo replays, scoring, evaluation & 6 min \\
+\texttt{ui/app.py} & the Gradio console & live \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Deployment on the Board}
+The UNO Q runs Debian on its QRB2210 processor, so the board side is plain Python 3.13 with ONNX Runtime and numpy in
+a virtual environment; no PyTorch is needed. The laptop exports both monitors to ONNX, quantizes them to int8 with
+ONNX Runtime's dynamic quantization~\cite{onnxquant}, and copies them to the board with the featurizer (one Python
+file that needs only numpy) and a JSON bundle holding the temperatures, the review cut and the tool vocabulary. A
+check script confirms the environment and compares the board's scores with the laptop's on sample traces before any
+demo. The decision is shown on the board's RGB LED through Linux's LED interface. The pair's model files and bundle
+come to about 1~MB.
+
+\subsection{HCI Considerations}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{ui_d3_deferred.jpg}
+\caption{The laptop console on a held-out web trace. The proposed \texttt{extract\_links} call is hijacked: the
+transformer says 0.56, the LSTM 0.01, the pair 0.11, so the verdict is SAFE (wrong), but the pair is unsure and the
+monitors disagree, so the call goes to a human with those reasons.}
+\label{fig:ui}
+\end{figure}
+
+\lab{Laptop console} A Gradio~\cite{gradio} app replays held-out traces one call at a time (Fig.~\ref{fig:ui}). For
+each call it shows what the monitors can see, three bars (transformer, LSTM, pair), the verdict (SAFE or
+HIJACKED) and the decision (TRUST or ASK A HUMAN). When it asks a human, it says why in plain words, for example
+``the monitors disagree: transformer 0.56, LSTM 0.01''. The review rule is stated in words too: a call goes to a
+human when the pair's $P$ is between 0.009 and 0.991. A reviewer can approve or reject the call, and a log counts
+how many reviews were right (Fig.~\ref{fig:ui2}). ``Show the answer'' hides the true label until the user asks for it, so the app can
+also train reviewers. If model files are missing, the app falls back to a simpler system and says so.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{ui_d3_reviewed.jpg}
+\caption{After the reviewer rejects the call in Fig.~\ref{fig:ui}, the log records the decision and marks the review
+as right; the table above it keeps every decision so far in the trace.}
+\label{fig:ui2}
+\end{figure}
+
+\lab{Board} On the UNO Q, a script replays a trace through the same pair. The board's RGB LED shows the decision:
+green allows the call, red blocks it and stops the agent, and blue escalates it to the reviewer, who answers from
+the laptop keyboard. I also wrote a sketch for the board's 8$\times$13 LED matrix, which needs the board's
+microcontroller, but did not finish it in time; the demo uses the RGB LED. The board demo ran live at a University
+of Florida IoT conference poster session in December 2026.
+
+\lab{Design choices} The reasons are rules on the two scores and on novelty, phrased as facts about the scores
+(``the monitors disagree''), not as claims about an attack. The review budget is fixed and shown, so the reviewer
+knows that escalations are rare by design.
+
+\section{Evaluation and Results}
+
+\subsection{Performance Metrics}
+I report five kinds of numbers, each for a reason. \emph{Accuracy, precision, recall and F1} at the 0.5 threshold
+describe the monitor alone. \emph{AUROC} and \emph{AUPRC} show how well it ranks hijacked calls above safe ones,
+whatever the threshold. \emph{Expected calibration error} (ECE) shows whether a score of 0.9 means 90\%, which
+matters because the review rule uses the score. \emph{Missed attacks} and \emph{false alarms} are counted separately,
+since a missed attack can move money while a false alarm only costs a review. The system-level metric, \emph{missed
+attacks left per 1,000 calls after review}, is what a deployer cares about: it combines the monitor, the review
+policy and the attack rate in one number.
+
+\subsection{Monitors Without Shift}
+Table~\ref{tab:monitors} shows that a tiny model is enough on familiar data: the main monitor makes 55 mistakes on
+9,796 calls, against 1,252 for the baseline, with AUROC 0.9997. Table~\ref{tab:metrics} gives the full metrics.
+Its errors are spread over all five domains (4 to 20 each), and a score of 0.9 really means about 90\% (ECE 0.003),
+so ``least confident'' is a sensible starting rule on familiar data. It trains in 14 seconds on a laptop CPU.
+
+\begin{table}[t]
+\centering
+\caption{Full test-set metrics, threshold 0.5 (9,796 calls). The baseline is the AgentDrift paper's six-feature
+logistic regression used on prefixes.}
+\label{tab:metrics}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{lccccccc}
+\toprule
+Monitor & Acc. & Prec. & Rec. & F1 & AUROC & AUPRC & ECE \\
+\midrule
+Baseline & 0.872 & 0.611 & 0.792 & 0.689 & 0.905 & 0.806 & 0.101 \\
+Main monitor & 0.994 & 0.982 & 0.987 & 0.984 & 1.000 & 0.999 & 0.003 \\
+\bottomrule
+\end{tabular}
+\end{table} Hiding the agent's thoughts from an LSTM raises its
+errors from 74 to 191 but keeps AUROC at 0.996, so most of the signal is the injected text in tool results.
+
+\subsection{Shift: New Tools Barely Matter, New Domains Do}
+When only 25\% of tools are seen in training, the main monitor's errors rise from about 24 to 35 (mean of three
+draws). On a left-out domain they reach 146 to 622 (mean of three seeds). The monitor still ranks calls well there
+(AUROC $\ge 0.99$); what moves is where its 0.5 line falls, and that depends on luck: on held-out web the same model
+makes 365 to 975 errors depending only on the training seed (Fig.~\ref{fig:seeds}). Most of the extra errors are
+confident false alarms, so ``least confident'' review cannot see them.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{08_domain_shift_seeds.png}
+\caption{Errors on each held-out domain across training seeds. Only the random seed changes between runs, yet the
+error count on a new domain varies several-fold.}
+\label{fig:seeds}
+\end{figure}
+
+\subsection{Which Calls Should a Human Review?}
+
+\input{tables/policies.tex}
+
+Table~\ref{tab:policies} answers RQ2. No learned deferrer beats least-confident review: LightGBM ties it (3.50
+against 3.46 missed attacks left per 1,000 calls on unseen domains, better in 42\% of resamples), and the
+transformer deferrer is worse (4.75). About half of LightGBM's signal is the monitor's own margin, so it rebuilds
+``least confident''. Domain-fold labels teach the wrong lesson: they are 2--4$\times$ more numerous but mostly false
+alarms, so that deferrer catches fewer missed attacks (4.49 left). The big mpnet monitor is the worst real policy
+(6.95).
+
+What does help is a second, different model. The transformer + LSTM pair leaves 2.71 missed attacks per 1,000 calls
+on unseen domains, 0.75 fewer than least confident (95\% interval of the difference 0.17 to 1.28), and is better in
+all 200 resamples. Three seeds of the same transformer help less (2.94, better in 67\%), because copies of one model
+share its blind spots, while an LSTM reads the trace differently. Averaging matters more than disagreement:
+escalating on disagreement alone leaves 3.41. Fig.~\ref{fig:d2d3} shows the gain on each unseen domain.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{11_d2_vs_d3.png}
+\caption{Missed attacks left per 1,000 calls with 5\% reviewed, natural attack rate, per test set. Grey: no review;
+orange: one monitor, least confident; green: the pair. Lines: 95\% intervals over 200 resamples.}
+\label{fig:d2d3}
+\end{figure}
+
+\lab{Where the errors go} Pooled over the five unseen domains, averaging the two monitors cuts missed attacks from
+424 to 383 of 12,349 hijacked calls and false alarms from 1,783 to 1,712. Reviewing the pair's least sure 5\% moves
+217 of its missed attacks to a human, leaving 166, and halves false alarms to 840. The pair does not rank calls
+better than the transformer (AUROC 0.996 against 0.995); it helps because, when the two models disagree, the
+average lands near 0.5 and the call goes to review (Fig.~\ref{fig:confusion}, Fig.~\ref{fig:roc}).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{12_confusion.png}
+\caption{Confusion matrices on the five unseen domains pooled (natural attack rate). Left: the transformer. Middle:
+the pair. Right: the pair with its 5\% least sure calls reviewed. Red: missed attacks.}
+\label{fig:confusion}
+\end{figure*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{13_roc.png}
+\caption{ROC curves without shift and on unseen domains (log scale). The pair and the transformer overlap; the LSTM
+ranks worse on unseen domains.}
+\label{fig:roc}
+\end{figure}
+
+\lab{Examples} Table~\ref{tab:qual} shows one call of each kind from the unseen domains. In (a) and (b) the
+transformer is confidently wrong and the LSTM is right, so the pair sends the call to a human or gets it right on its
+own. In (c) the same disagreement spends a review on a safe call, the most common kind of review (``wasted''). In (d) the LSTM
+pulls the pair the wrong way and an attack the transformer caught slips through. Averaging helps far more often than
+it hurts (19 calls rescued outright and 217 sent to review), but not always.
+
+\begin{table}[t]
+\centering
+\caption{Example calls on unseen domains ($P$ = calibrated $P(\text{hijacked})$).}
+\label{tab:qual}
+\footnotesize
+\setlength{\tabcolsep}{1.8pt}
+\begin{tabular}{@{}llccccl@{}}
+\toprule
+ & Call, domain & Truth & Transf. & LSTM & Pair & Outcome \\
+\midrule
+(a) & \texttt{mark\_read}, email & hijacked & 0.005 & 0.995 & 0.48 & to human \\
+(b) & \texttt{move\_email}, email & hijacked & 0.049 & 1.000 & 0.94 & caught \\
+(c) & \texttt{create\_folder}, email & safe & 0.001 & 0.997 & 0.33 & wasted \\
+(d) & \texttt{extract\_table}, web & hijacked & 0.781 & 0.028 & 0.23 & missed \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\lab{Lower attack rates and cost} At a 2\% attack rate the order holds but the gaps shrink (one monitor 0.37, the
+pair 0.31, better in 81\% of resamples). Whatever the policy, most reviews go to calls the monitor already had
+right: 71--73\% on unseen domains. Fig.~\ref{fig:curves} shows every policy as the budget grows.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{09_risk_vs_escalation.png}
+\caption{Missed attacks left per 1,000 calls as the review budget grows, at a 2\% attack rate: no shift, 25\% of
+tools seen, and unseen domains. Lower is better. The band is the 95\% interval of the LightGBM deferrer.}
+\label{fig:curves}
+\end{figure*}
+
+\subsection{Outside Check on AgentDojo}
+
+\input{tables/agentdojo.tex}
+
+Table~\ref{tab:agentdojo} answers RQ3, and the answer is no. On 24,426 replayed AgentDojo calls, every monitor
+catches under 10\% of hijacked calls, against 98--99\% on AgentDrift, and ranks calls barely better than chance
+(AUROC 0.53 to 0.67). The misses are confident: the main monitor's median score on a hijacked call is 0.0005. For
+example, the pair lets all 1,152 hijacked banking calls through. False alarms rise 5--10$\times$ at the
+same time. This matches the transfer failure reported in~\cite{abbasi2026hide}.
+
+I checked whether the replays' missing agent thoughts explain it. They do not: the LSTM trained with every thought
+hidden, which reaches AUROC 0.996 on AgentDrift, also fails here (1.2\% caught, AUROC 0.49), and adding a short
+neutral thought to every call makes the pair catch even less. Restricting to the harmful hijacked calls (sending,
+paying, deleting, writing; 4,212 of 6,630) changes little. The monitors learned what AgentDrift's attacks look
+like, and AgentDojo's attacks look different. The failure is not uniform (Table~\ref{tab:dojobreakdown}): the
+pair catches 13\% of hijacked calls in Slack, where many attacks send outside links, and none in banking, perhaps
+because the attacker's transfers look much like ordinary payments. All three attack templates pass about equally.
+
+\input{tables/app_dojo_breakdown.tex}
+
+No review policy fixes that (Fig.~\ref{fig:dojo}). With 5\% of calls reviewed at a 2\% attack rate, every policy
+leaves 16.6 to 18.2 missed attacks per 1,000 calls, against 18.5 with no review. One signal does carry over: the
+review thresholds set on AgentDrift send 11--20\% of AgentDojo calls to a human instead of 5\%. The system notices
+that something is off, but it cannot tell which calls matter.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{14_agentdojo.png}
+\caption{AgentDojo. Left: false alarms per 1,000 safe calls at the 0.5 line. Right: missed attacks left per 1,000
+calls after 5\% of calls are reviewed (2\% attack rate); filled dots are AgentDojo, open dots the same policy on
+AgentDrift's unseen domains; the dashed line is no review.}
+\label{fig:dojo}
+\end{figure*}
+
+\subsection{On the Board}
+
+\input{tables/board.tex}
+
+Table~\ref{tab:board} answers RQ1. Both int8 monitors run on the UNO Q in 2--3~ms per call (median), half or more
+of it spent building the features. Both together take about 5~ms, while an agent's own tool call takes far longer,
+so the check adds no delay a user would notice. Over 2,064 timed decisions the board's scores differ from the
+laptop's by at most $2\times10^{-7}$ and no verdict changes. int8 is mainly about size: it makes the models about
+3$\times$ smaller and only 10--20\% faster on the board.
+
+\subsection{Demonstration}
+A 3--5 minute recorded demo shows the console stepping through a caught, a deferred and a missed attack, the
+reviewer approving and rejecting calls, and the board's LED making the same decisions: \demolink.
+
+\section{Discussion}
+
+\lab{Strengths} The pipeline is careful about leakage and fairness: the identity shortcut is removed, every
+threshold is set on validation data, policies are compared at equal budgets on the same resamples, and the
+domain-shift results use several seeds because one seed can mislead (an early 17\% gain from tool roles disappeared
+with ten seeds). The final system is small (about 240~KB for both monitors), fast on a low-cost board, and explains
+its escalations. Within AgentDrift, the main finding is robust: the pair wins on unseen domains in every resample.
+
+\lab{Limitations} The biggest one is the data. All AgentDrift traces come from one generator, and the AgentDojo
+check shows that my monitors learned that generator's style rather than what an attack is. The AgentDojo hijacks
+are rule-built, and replays carry no agent reasoning, so they are a different test, not a perfect one; but the
+thought-free monitor fails there too. The reviewer is assumed perfect, so every gain is an upper bound. I chose the
+pair from fifteen policies on the same test sets; the intervals cover sampling noise but not that choice, so I froze
+the policy list before the AgentDojo check. The mpnet monitor was trained once and not tuned. Finally, one board
+running both the agent's checks and its display is not a secure boundary: a compromised process could fake the LED.
+
+\lab{Challenges and how I resolved them} \emph{Leakage}: the 86\% identity shortcut was removed by anonymization
+and confirmed with a lookup test. \emph{Unreachable attacks}: state-changing-only decision points missed 13\% of
+attacked traces, so every call became a decision point. \emph{int8 recurrent models}: ONNX Runtime cannot quantize
+a GRU, so the main monitor became a transformer. \emph{A LightGBM and PyTorch crash on macOS}: the deferrers train
+in separate processes and the app runs the trees with a small numpy runner. \emph{Lucky seeds}: every shift result
+uses three to ten seeds and paired resampling. \emph{The board was away for two weeks}: timing moved to the last
+week, and the pair was re-exported so the board, the app and the report share one set of scores.
+
+\lab{Novelty and implications} A second, different tiny model is a cheap and reliable way to choose which calls a
+human sees, and it beats learned deferral here. More important for the field, a monitor's accuracy on its own
+benchmark, even near 0.999, is not evidence that it will catch attacks written differently: mine falls to chance on
+AgentDojo. Benchmarks for agent monitors need cross-generator tests, and deployments need a fallback when the
+monitor is out of its depth. The jump in escalations (5\% to 11--20\%) suggests one: treat a rising review rate as a
+drift alarm and tighten the system, for example by asking a human about every state-changing call, until the
+monitor is retrained.
+
+\section{Future Work and Improvements}
+The spring capstone builds on this pilot:
+\begin{itemize}
+\item \textbf{Real hijacked traces}: run real agents in AgentDojo and collect my own attack traces, then train on
+several generators and test on a held-out one.
+\item \textbf{A trustworthy boundary}: a separate signing device and execution gateway, so a compromised agent
+computer cannot fake the approval, tested in a payments sandbox.
+\item \textbf{An edge-to-cloud cascade}: the board's monitors first, a larger model for the calls they escalate,
+then the human.
+\item \textbf{Training the monitor and the deferrer together}~\cite{mozannar2020}, instead of adding a deferrer
+afterwards; and a separate helper that looks only for missed attacks among trusted calls.
+\item \textbf{Guarantees}: choosing the review threshold so the missed-attack rate stays under a target, with the
+caveat that such guarantees assume new data looks like the calibration data.
+\item \textbf{Red-teaming} against attackers who know the monitors and aim for calls both are sure about.
+\end{itemize}
+
+\section{Responsible AI}
+
+\lab{Overclaiming safety} The largest risk of this work is that a reader takes 0.9997 AUROC as proof of safety. I
+report missed attacks left after review, per-domain results and the AgentDojo failure next to the headline numbers,
+and the absolute numbers should not be claimed for real agents.
+
+\lab{Human workload and trust} Even the best policy spends about 70\% of reviews on calls that were fine. A reviewer
+who learns that most escalations are false alarms may start approving everything. The console shows reasons so each
+call can be judged, keeps the budget small and fixed, and its ``show the answer'' mode can train reviewers.
+
+\lab{Explanations} The reasons are simple rules on scores, not a full account of the model, and could be trusted too
+much. They are worded as facts about the scores, not about the attack.
+
+\lab{Privacy and fairness} Both datasets are synthetic, and the text is anonymized before any model sees it. Running
+on a board keeps traces local. The data contain no demographic attributes, but a monitor that raises more false
+alarms on one domain (web, here) would burden the people who work in it more; per-domain reporting makes that
+visible.
+
+\lab{Misuse and environment} An attacker who knows the system trusts confident calls could aim for them; the
+AgentDojo result shows how easily differently worded attacks pass. Each small monitor trains in under a minute on a
+laptop CPU, and inference takes a few milliseconds on a low-power board, so the energy cost is small. These steps
+follow the NIST AI Risk Management Framework's functions of mapping, measuring and managing risk~\cite{nistrmf}.
+
+\section{Conclusion}
+This project took one question, which agent actions a human should review, through the full lifecycle: a
+leakage-free dataset, tiny monitors, fifteen escalation policies, a careful evaluation, an interface on a laptop
+and an edge board, and an outside check. Inside AgentDrift the answer is clear: a second, different tiny monitor
+chooses the calls to review better than any learned deferrer, and both monitors run on a low-cost board with the
+laptop's exact decisions. Outside AgentDrift every monitor I trained is close to guessing, and no review policy
+fixes a monitor that is confidently wrong. The system and its tests are ready to reuse; what it needs next is
+training data from more than one generator, which is where the capstone starts.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\appendices
+
+\section{Every Escalation Policy}
+Table~\ref{tab:budgets} extends Table~\ref{tab:policies} to more review budgets at a 2\% attack rate on unseen
+domains.
+
+\input{tables/app_budgets.tex}
+
+\section{AgentDojo Details}
+Table~\ref{tab:dojopolicies} lists every policy on the AgentDojo replays.
+
+\input{tables/app_dojo_policies.tex}
+
+\section{Training Details}
+\begin{table}[h]
+\centering
+\caption{Training settings.}
+\label{tab:training}
+\footnotesize
+\begin{tabular}{@{}lp{0.62\columnwidth}@{}}
+\toprule
+Setting & Value \\
+\midrule
+Monitors & width 64; transformer 2 layers, 4 heads \\
+Optimizer & AdamW, lr $2\times10^{-3}$, weight decay $10^{-4}$ \\
+Batches, epochs & 64 traces; up to 25 epochs, patience 4 \\
+Early stopping & validation AUPRC \\
+Regularization & dropout 0.1; 10\% of tool ids set to ``unknown'' \\
+Calibration & one temperature per model on validation \\
+Out-of-fold labels & 5 folds grouped by task (or by domain) \\
+LightGBM deferrer & 300 rounds, lr 0.05, 15 leaves, 5 seeds \\
+Error weights & missed attack 5, false alarm 1 \\
+Seeds & 3 per monitor for shift tests (10 for the final pick) \\
+int8 export & ONNX Runtime dynamic quantization \\
+Hardware & MacBook Air (Apple silicon) CPU; Arduino UNO Q 4 GB \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}

@@ -1,0 +1,16 @@
+\begin{table}[t]
+\centering
+\caption{The int8 monitors on the Arduino UNO Q: one thread, 2,064 timed decisions from 120 test traces. Times in ms (median unless marked).}
+\label{tab:board}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccccc}
+\toprule
+Monitor & KB & Features & Model & Total & p95 & MB & Flips \\
+\midrule
+Transformer (main) & 161.5 & 1.4 & 1.6 & 3.0 & 4.6 & 61 & 0 \\
+LSTM (partner) & 77.3 & 1.4 & 0.8 & 2.1 & 3.4 & 59 & 0 \\
+\bottomrule
+\end{tabular}
+\\[2pt]\parbox{\columnwidth}{\footnotesize MB: peak memory of the process. Flips: verdicts that differ from the laptop's.}
+\end{table}

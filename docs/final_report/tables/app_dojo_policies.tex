@@ -1,0 +1,26 @@
+\begin{table}[h]
+\centering
+\caption{AgentDojo replays at a 2\% attack rate: missed attacks left per 1,000 calls after 5\% of calls are reviewed (200 resamples by whole trace).}
+\label{tab:dojopolicies}
+\scriptsize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{lcc}
+\toprule
+Policy & Left per 1,000 & Beats least conf. \\
+\midrule
+No review & 18.5 & -- \\
+\midrule
+Random & 17.6 [17.0, 18.2] & -- \\
+Least confident (D2 system) & 17.3 [16.3, 18.2] & -- \\
+Most novel & 18.2 [17.5, 18.8] & 0\% \\
+LightGBM deferrer, task folds & 16.6 [15.5, 17.5] & 99\% \\
+Seeds disagree most & 17.5 [16.6, 18.4] & 26\% \\
+3-seed ensemble, least confident & 17.8 [17.0, 18.7] & 2\% \\
+3-seed ensemble, unsure or disagreeing & 17.7 [16.9, 18.4] & 8\% \\
+Transformer and LSTM disagree most & 17.5 [16.6, 18.3] & 30\% \\
+Pair, unsure or disagreeing & 17.6 [16.8, 18.4] & 22\% \\
+Pair, least confident (final system) & 17.8 [17.0, 18.5] & 6\% \\
+Perfect deferrer (upper bound) & 0.0 [0.0, 0.0] & -- \\
+\bottomrule
+\end{tabular}
+\end{table}

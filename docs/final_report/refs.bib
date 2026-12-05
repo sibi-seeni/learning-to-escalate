@@ -1,0 +1,163 @@
+% References for the final report (IEEE style). The 2026 preprints, the OWASP list, the NIST framework, the
+% Arduino UNO Q page and the ONNX Runtime page were checked against their source pages on Dec 4, 2026.
+
+% ---------------------------------------------------------------- agent security: benchmarks and detectors
+@misc{agentdrift,
+  author       = {Asif Pinjari and Mithun Paul Saint-Germain},
+  title        = {{AgentDrift}: A Step-Labeled Benchmark of Injection-Hijacked {LLM} Agent Trajectories},
+  howpublished = {arXiv:2609.06972},
+  year         = {2026}
+}
+@misc{driftnet,
+  author       = {Asif Pinjari and Mithun Paul Saint-Germain},
+  title        = {{DriftNet}: A Dual-Head Trajectory Transformer for Detecting and Localizing Prompt Injection in {LLM} Agents},
+  howpublished = {arXiv:2609.10892},
+  year         = {2026}
+}
+@misc{abbasi2026hide,
+  author       = {Mahmoud Abbasi and Juan M. N{\'u}{\~n}ez V. and Amin Shahraki},
+  title        = {What Standard Evaluations Hide About Detectors of Hijacked {LLM} Agents: Rare Attacks, Unseen Tools and Benchmark Transfer},
+  howpublished = {arXiv:2610.41803},
+  year         = {2026}
+}
+@misc{lan2026decision,
+  author       = {Qianlong Lan and Anuj Kaul and Vinothini Pandurangan and Indranil Sanyal},
+  title        = {From Detection to Decision: Calibration and Deferral for Prompt-Injection Detection},
+  howpublished = {arXiv:2610.20907},
+  year         = {2026}
+}
+@misc{liu2026passing,
+  author       = {Zhuowen Liu},
+  title        = {Passing the Test You Trained On: Re-evaluating Prompt-Injection Detectors for {LLM} Agents},
+  howpublished = {arXiv:2610.03448},
+  year         = {2026}
+}
+@inproceedings{agentdojo,
+  author    = {Edoardo Debenedetti and Jie Zhang and Mislav Balunovi{\'c} and Luca Beurer-Kellner and Marc Fischer and Florian Tram{\`e}r},
+  title     = {{AgentDojo}: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for {LLM} Agents},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS), Datasets and Benchmarks Track},
+  year      = {2024}
+}
+@inproceedings{injecagent,
+  author    = {Qiusi Zhan and Zhixiang Liang and Zifan Ying and Daniel Kang},
+  title     = {{InjecAgent}: Benchmarking Indirect Prompt Injections in Tool-Integrated Large Language Model Agents},
+  booktitle = {Findings of the Association for Computational Linguistics: ACL 2024},
+  year      = {2024}
+}
+@inproceedings{greshake2023,
+  author    = {Kai Greshake and Sahar Abdelnabi and Shailesh Mishra and Christoph Endres and Thorsten Holz and Mario Fritz},
+  title     = {Not What You've Signed Up For: Compromising Real-World {LLM}-Integrated Applications with Indirect Prompt Injection},
+  booktitle = {Proceedings of the 16th ACM Workshop on Artificial Intelligence and Security (AISec)},
+  year      = {2023}
+}
+
+% ---------------------------------------------------------------- deferral, selective prediction, uncertainty
+@inproceedings{madras2018,
+  author    = {David Madras and Toniann Pitassi and Richard Zemel},
+  title     = {Predict Responsibly: Improving Fairness and Accuracy by Learning to Defer},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2018}
+}
+@inproceedings{mozannar2020,
+  author    = {Hussein Mozannar and David Sontag},
+  title     = {Consistent Estimators for Learning to Defer to an Expert},
+  booktitle = {Proceedings of the 37th International Conference on Machine Learning (ICML)},
+  year      = {2020}
+}
+@article{chow1970,
+  author  = {C. K. Chow},
+  title   = {On Optimum Recognition Error and Reject Tradeoff},
+  journal = {IEEE Transactions on Information Theory},
+  volume  = {16},
+  number  = {1},
+  pages   = {41--46},
+  year    = {1970}
+}
+@inproceedings{geifman2017,
+  author    = {Yonatan Geifman and Ran El-Yaniv},
+  title     = {Selective Classification for Deep Neural Networks},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2017}
+}
+@inproceedings{guo2017,
+  author    = {Chuan Guo and Geoff Pleiss and Yu Sun and Kilian Q. Weinberger},
+  title     = {On Calibration of Modern Neural Networks},
+  booktitle = {Proceedings of the 34th International Conference on Machine Learning (ICML)},
+  year      = {2017}
+}
+@inproceedings{lakshminarayanan2017,
+  author    = {Balaji Lakshminarayanan and Alexander Pritzel and Charles Blundell},
+  title     = {Simple and Scalable Predictive Uncertainty Estimation Using Deep Ensembles},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2017}
+}
+@inproceedings{ovadia2019,
+  author    = {Yaniv Ovadia and Emily Fertig and Jie Ren and Zachary Nado and D. Sculley and Sebastian Nowozin and Joshua V. Dillon and Balaji Lakshminarayanan and Jasper Snoek},
+  title     = {Can You Trust Your Model's Uncertainty? Evaluating Predictive Uncertainty Under Dataset Shift},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2019}
+}
+
+% ---------------------------------------------------------------- models and tools
+@article{hochreiter1997,
+  author  = {Sepp Hochreiter and J{\"u}rgen Schmidhuber},
+  title   = {Long Short-Term Memory},
+  journal = {Neural Computation},
+  volume  = {9},
+  number  = {8},
+  pages   = {1735--1780},
+  year    = {1997}
+}
+@inproceedings{vaswani2017,
+  author    = {Ashish Vaswani and Noam Shazeer and Niki Parmar and Jakob Uszkoreit and Llion Jones and Aidan N. Gomez and {\L}ukasz Kaiser and Illia Polosukhin},
+  title     = {Attention Is All You Need},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2017}
+}
+@inproceedings{weinberger2009,
+  author    = {Kilian Weinberger and Anirban Dasgupta and John Langford and Alex Smola and Josh Attenberg},
+  title     = {Feature Hashing for Large Scale Multitask Learning},
+  booktitle = {Proceedings of the 26th International Conference on Machine Learning (ICML)},
+  year      = {2009}
+}
+@inproceedings{lightgbm,
+  author    = {Guolin Ke and Qi Meng and Thomas Finley and Taifeng Wang and Wei Chen and Weidong Ma and Qiwei Ye and Tie-Yan Liu},
+  title     = {{LightGBM}: A Highly Efficient Gradient Boosting Decision Tree},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  year      = {2017}
+}
+@misc{gradio,
+  author       = {Abubakar Abid and Ali Abdalla and Ali Abid and Dawood Khan and Abdulrahman Alfozan and James Zou},
+  title        = {Gradio: Hassle-Free Sharing and Testing of {ML} Models in the Wild},
+  howpublished = {arXiv:1906.02569},
+  year         = {2019}
+}
+@misc{onnxquant,
+  author       = {{ONNX Runtime}},
+  title        = {Quantize {ONNX} Models},
+  howpublished = {\url{https://onnxruntime.ai/docs/performance/model-optimizations/quantization.html}},
+  note         = {Accessed Dec. 4, 2026}
+}
+@misc{unoq,
+  author       = {{Arduino}},
+  title        = {{UNO Q} Hardware Documentation},
+  howpublished = {\url{https://docs.arduino.cc/hardware/uno-q/}},
+  note         = {Accessed Dec. 4, 2026}
+}
+
+% ---------------------------------------------------------------- industry and policy
+@misc{owasp2025,
+  author       = {{OWASP Foundation}},
+  title        = {{OWASP} Top 10 for Large Language Model Applications, Version 2025},
+  howpublished = {\url{https://genai.owasp.org/llm-top-10/}},
+  year         = {2024},
+  note         = {Accessed Dec. 4, 2026}
+}
+@techreport{nistrmf,
+  author      = {Elham Tabassi},
+  title       = {Artificial Intelligence Risk Management Framework ({AI RMF} 1.0)},
+  institution = {National Institute of Standards and Technology},
+  number      = {NIST AI 100-1},
+  year        = {2023},
+  doi         = {10.6028/NIST.AI.100-1}
+}

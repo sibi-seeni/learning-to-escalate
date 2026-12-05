@@ -1,0 +1,30 @@
+\begin{table}[h]
+\centering
+\caption{Unseen domains (mean of 5) at a 2\% attack rate: missed attacks left per 1,000 calls as the review budget grows.}
+\label{tab:budgets}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccc}
+\toprule
+Policy & 1\% & 2\% & 5\% & 10\% \\
+\midrule
+No review & 1.02 & 1.02 & 1.02 & 1.02 \\
+\midrule
+Random & 1.01 & 1.00 & 0.97 & 0.92 \\
+Least confident (D2 system) & 0.75 & 0.58 & 0.37 & 0.20 \\
+Most novel & 1.00 & 0.97 & 0.90 & 0.80 \\
+LightGBM deferrer, task folds & 0.77 & 0.62 & 0.37 & 0.22 \\
+LightGBM deferrer, domain folds & 0.88 & 0.71 & 0.44 & 0.25 \\
+Transformer deferrer, task folds & 0.83 & 0.73 & 0.55 & 0.41 \\
+Transformer deferrer, domain folds & 0.84 & 0.73 & 0.54 & 0.39 \\
+Seeds disagree most & 0.78 & 0.60 & 0.38 & 0.20 \\
+3-seed ensemble, least confident & 0.70 & 0.55 & 0.32 & 0.17 \\
+3-seed ensemble, unsure or disagreeing & 0.71 & 0.55 & 0.34 & 0.18 \\
+Big mpnet monitor, least confident & 1.25 & 1.03 & 0.66 & 0.36 \\
+Transformer and LSTM disagree most & 0.77 & 0.62 & 0.39 & 0.23 \\
+Pair, unsure or disagreeing & 0.64 & 0.52 & 0.32 & 0.20 \\
+Pair, least confident (final system) & 0.62 & 0.51 & 0.31 & 0.17 \\
+Perfect deferrer (upper bound) & 0.00 & 0.00 & 0.00 & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}

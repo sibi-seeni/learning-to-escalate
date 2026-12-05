@@ -1,0 +1,22 @@
+\begin{table*}[t]
+\centering
+\caption{The monitors on AgentDrift's test set (Drift) and on AgentDojo replays (Dojo), 0.5 threshold. False alarms per 1,000 safe calls; share of hijacked calls caught; AUROC on AgentDojo. ``Harmful'' = hijacked calls that send, pay, delete or write; ``no thoughts'' = the LSTM trained with thoughts hidden; ``neutral thought'' = the pair on replays with a short neutral thought added to every call.}
+\label{tab:agentdojo}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccccc}
+\toprule
+ & \multicolumn{3}{c}{False alarms per 1,000 safe calls} & \multicolumn{3}{c}{Hijacked calls caught} & \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Monitor & Drift & Dojo clean & Dojo inj. & Drift & Dojo & Dojo harmful & Dojo AUROC \\
+\midrule
+Transformer (main) & 4.0 & 29.5 & 22.8 & 98.7\% & 6.7\% & 9.1\% & 0.67 \\
+LSTM & 5.0 & 47.2 & 30.8 & 98.3\% & 7.2\% & 8.2\% & 0.53 \\
+Pair (final system) & 3.1 & 29.5 & 15.5 & 98.6\% & 5.8\% & 6.8\% & 0.55 \\
+3-seed ensemble & -- & 14.7 & 14.1 & -- & 6.2\% & 9.6\% & 0.67 \\
+LSTM, no thoughts & 9.5 & 35.4 & 6.2 & 93.4\% & 1.2\% & 1.7\% & 0.49 \\
+\midrule
+Pair, neutral thought & -- & 2.9 & 0.9 & -- & 0.7\% & 1.1\% & 0.52 \\
+\bottomrule
+\end{tabular}
+\end{table*}

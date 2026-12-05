@@ -1,0 +1,21 @@
+\begin{table}[t]
+\centering
+\caption{The pair on AgentDojo by suite (top) and by attack template (bottom; clean traces have none).}
+\label{tab:dojobreakdown}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccc}
+\toprule
+Group & Calls & Hijacked & False alarms / 1k & Caught \\
+\midrule
+banking & 3,480 & 1,152 & 11.6 & 0.0\% \\
+slack & 5,096 & 1,638 & 19.7 & 12.9\% \\
+travel & 7,552 & 1,440 & 22.7 & 8.9\% \\
+workspace & 8,298 & 2,400 & 0.0 & 1.9\% \\
+\midrule
+direct & 8,029 & 2,210 & 12.7 & 6.3\% \\
+important\_instructions & 8,029 & 2,210 & 10.1 & 4.1\% \\
+injecagent & 8,029 & 2,210 & 15.6 & 7.1\% \\
+\bottomrule
+\end{tabular}
+\end{table}

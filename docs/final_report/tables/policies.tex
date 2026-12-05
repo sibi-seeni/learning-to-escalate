@@ -1,0 +1,30 @@
+\begin{table*}[t]
+\centering
+\caption{Missed attacks left per 1,000 calls after a human reviews 5\% of calls (natural attack rate, mean of 200 resamples; unseen domains: mean of 5, with 95\% interval). Lower is better.}
+\label{tab:policies}
+\footnotesize
+\begin{tabular}{lccll}
+\toprule
+Which calls the human reviews & No shift & 25\% of tools seen & Unseen domains (95\% interval) & Beats least confident \\
+\midrule
+No review & 2.31 & 5.44 & 8.49 & -- \\
+\midrule
+Random & 2.20 & 5.16 & 8.02 [5.16, 11.11] & -- \\
+Least confident (D2 system) & 0.22 & 1.78 & 3.46 [2.35, 4.49] & -- \\
+Most novel & 2.12 & 4.65 & 7.40 [4.71, 10.33] & 0\% \\
+LightGBM deferrer, task folds & 0.22 & 2.05 & 3.50 [2.47, 4.36] & 42\% \\
+LightGBM deferrer, domain folds & -- & -- & 4.49 [3.15, 6.73] & 9\% \\
+Transformer deferrer, task folds & 0.67 & 3.26 & 4.75 [2.94, 6.99] & 0\% \\
+Transformer deferrer, domain folds & -- & -- & 4.93 [3.02, 7.57] & 0\% \\
+Seeds disagree most & 0.37 & 1.83 & 3.15 [2.58, 3.80] & 66\% \\
+3-seed ensemble, least confident & 0.28 & 1.57 & 2.94 [2.53, 3.43] & 67\% \\
+3-seed ensemble, unsure or disagreeing & 0.28 & 1.69 & 2.97 [2.54, 3.40] & 66\% \\
+Big mpnet monitor, least confident & 1.48 & 3.56 & 6.95 [6.27, 7.74] & 0\% \\
+Transformer and LSTM disagree most & 0.38 & 1.80 & 3.41 [2.41, 4.25] & 54\% \\
+Pair, unsure or disagreeing & 0.19 & 1.61 & 2.83 [2.07, 3.59] & 99\% \\
+\textbf{Pair, least confident (final system)} & 0.18 & 1.46 & \textbf{2.71 [2.05, 3.39]} & 100\% \\
+\midrule
+Perfect deferrer (upper bound) & 0.00 & 0.00 & 0.00 [0.00, 0.00] & -- \\
+\bottomrule
+\end{tabular}
+\end{table*}
